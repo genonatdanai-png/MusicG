@@ -850,6 +850,59 @@ app.post('/api/tracks/quick-add', requireAuth, (req, res) => {
   res.status(201).json({ track });
 });
 
+// Cookie-free YouTube URL quick-add via official YouTube oEmbed API
+app.post('/api/tracks/add-url', requireAuth, async (req, res) => {
+  const rawUrl = sanitizeYtInput(req.body?.url || '');
+  if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+    return res.status(400).json({ error: 'กรุณาวางลิงก์ YouTube ที่ถูกต้อง' });
+  }
+
+  const tracks = loadUserLibrary(req.user.id);
+  const existing = tracks.find((t) => t.sourceUrl && t.sourceUrl === rawUrl);
+  if (existing) {
+    return res.json({ track: existing, duplicate: true });
+  }
+
+  let title = 'YouTube Track';
+  let artist = 'YouTube';
+  let thumbnail = '';
+
+  try {
+    const oembedRes = await fetch(
+      `https://www.youtube.com/oembed?url=${encodeURIComponent(rawUrl)}&format=json`
+    );
+    if (oembedRes.ok) {
+      const meta = await oembedRes.json();
+      title = meta.title || title;
+      artist = meta.author_name || artist;
+      thumbnail = meta.thumbnail_url || '';
+    }
+  } catch {}
+
+  const track = {
+    id: crypto.randomUUID(),
+    ownerId: req.user.id,
+    title,
+    artist,
+    album: artist,
+    duration: 0,
+    uploadDate: '',
+    description: '',
+    thumbnail,
+    remoteThumbnail: thumbnail,
+    coverFile: '',
+    sourceUrl: rawUrl,
+    filename: '',
+    size: 0,
+    hasFile: false,
+    createdAt: new Date().toISOString(),
+  };
+
+  tracks.unshift(track);
+  saveUserLibrary(req.user.id, tracks);
+  res.status(201).json({ track });
+});
+
 app.post('/api/download', requireAuth, async (req, res) => {
   const rawInput = String(req.body?.url || '').trim();
   if (!rawInput) {

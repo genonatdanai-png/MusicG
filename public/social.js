@@ -629,13 +629,14 @@ window.SocialApp = (() => {
       lastSyncedTrackKey = trackKey;
       await playTrackObject(track, { startAt: state.position || 0, autoPlay: state.isPlaying });
     } else {
-      if (state.isPlaying && audio.paused) {
-        audio.play().catch(() => {});
-      } else if (!state.isPlaying && !audio.paused) {
-        audio.pause();
+      const eng = window.PlayerEngine;
+      if (state.isPlaying && eng?.isPaused()) {
+        eng.play();
+      } else if (!state.isPlaying && !eng?.isPaused()) {
+        eng.pause();
       }
-      if (Number.isFinite(state.position) && Math.abs((audio.currentTime || 0) - state.position) > 2.5) {
-        audio.currentTime = state.position;
+      if (Number.isFinite(state.position) && Math.abs((eng?.getTime() || 0) - state.position) > 2.5) {
+        eng?.seek(state.position);
       }
     }
   }
@@ -788,10 +789,11 @@ window.SocialApp = (() => {
     },
     toggleRoomPlayPause() {
       if (!activeRoom) return;
+      const curPos = window.PlayerEngine ? window.PlayerEngine.getTime() : audio.currentTime || 0;
       if (activeRoom.isPlaying) {
-        sendRoomAction({ action: 'pause', position: audio.currentTime || 0 });
+        sendRoomAction({ action: 'pause', position: curPos });
       } else {
-        sendRoomAction({ action: 'play', position: audio.currentTime || 0 });
+        sendRoomAction({ action: 'play', position: curPos });
       }
     },
     roomNext() {

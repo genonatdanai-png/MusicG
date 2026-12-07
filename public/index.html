@@ -150,7 +150,7 @@
 
       <section class="panel-card">
         <h2>วางลิงก์ YouTube</h2>
-        <p class="hint">ดึงเป็น MP3 พร้อมฝังข้อมูลเพลง ปกอัลบั้ม และเก็บฟังออฟไลน์ทันที</p>
+        <p class="hint">เพิ่มเพลงจากลิงก์ YouTube เข้าคลังทันที ไม่ต้องใช้คุกกี้</p>
         <form id="urlForm" class="stack-form">
           <input
             type="text"
@@ -160,7 +160,7 @@
             required
           />
           <button type="submit" id="downloadUrlBtn" class="btn-primary">
-            <span class="btn-label">ดึงเป็น MP3 + ข้อมูลเพลง</span>
+            <span class="btn-label">+ เพิ่มเพลงจากลิงก์</span>
             <span class="spinner hidden" aria-hidden="true"></span>
           </button>
         </form>
@@ -525,7 +525,19 @@
     </div>
   </div>
 
+  <!-- Compact Official YouTube Player Dock (auto-shows when playing YouTube track) -->
+  <div id="ytPlayerDock" class="yt-dock hidden">
+    <div class="yt-dock-bar">
+      <span>▶ YouTube Player (ไม่ต้องใช้คุกกี้)</span>
+      <button type="button" id="toggleYtSizeBtn" class="btn-ghost" style="padding:2px 8px;font-size:0.75rem;">ย่อ/ขยาย</button>
+    </div>
+    <div class="yt-dock-frame">
+      <div id="ytPlayerMount"></div>
+    </div>
+  </div>
+
   <audio id="audioPlayer" preload="metadata" playsinline></audio>
+  <script src="https://www.youtube.com/iframe_api" async></script>
   <script src="offline-db.js"></script>
   <script src="app.js"></script>
   <script src="social.js"></script>
