@@ -41,6 +41,11 @@ const networkPill = document.getElementById('networkPill');
 const batteryInfoPill = document.getElementById('batteryInfoPill');
 const osBadge = document.getElementById('osBadge');
 const installAppBtn = document.getElementById('installAppBtn');
+const mobileMenuBtn = document.getElementById('mobileMenuBtn');
+const mobileCarBtn = document.getElementById('mobileCarBtn');
+const closeSidebarBtn = document.getElementById('closeSidebarBtn');
+const appSidebar = document.getElementById('appSidebar');
+const sidebarBackdrop = document.getElementById('sidebarBackdrop');
 const carModeBtn = document.getElementById('carModeBtn');
 const carModeOverlay = document.getElementById('carModeOverlay');
 const exitCarModeBtn = document.getElementById('exitCarModeBtn');
@@ -771,7 +776,25 @@ function syncCarModeUi() {
   carDurationTime.textContent = formatTime(audio.duration);
 }
 
-carModeBtn?.addEventListener('click', enterCarMode);
+function openMobileSidebar() {
+  appSidebar?.classList.add('open');
+  sidebarBackdrop?.classList.remove('hidden');
+}
+
+function closeMobileSidebar() {
+  appSidebar?.classList.remove('open');
+  sidebarBackdrop?.classList.add('hidden');
+}
+
+mobileMenuBtn?.addEventListener('click', openMobileSidebar);
+closeSidebarBtn?.addEventListener('click', closeMobileSidebar);
+sidebarBackdrop?.addEventListener('click', closeMobileSidebar);
+mobileCarBtn?.addEventListener('click', enterCarMode);
+
+carModeBtn?.addEventListener('click', () => {
+  closeMobileSidebar();
+  enterCarMode();
+});
 exitCarModeBtn?.addEventListener('click', exitCarMode);
 carPrevBtn?.addEventListener('click', () => prevBtn.click());
 carPlayPauseBtn?.addEventListener('click', () => playPauseBtn.click());
