@@ -1,9 +1,26 @@
 const audio = document.getElementById('audioPlayer');
+const authScreen = document.getElementById('authScreen');
+const tabLoginBtn = document.getElementById('tabLoginBtn');
+const tabRegisterBtn = document.getElementById('tabRegisterBtn');
+const authForm = document.getElementById('authForm');
+const authError = document.getElementById('authError');
+const displayNameGroup = document.getElementById('displayNameGroup');
+const authDisplayName = document.getElementById('authDisplayName');
+const authUsername = document.getElementById('authUsername');
+const authPassword = document.getElementById('authPassword');
+const authSubmitBtn = document.getElementById('authSubmitBtn');
+const userProfileCard = document.getElementById('userProfileCard');
+const userAvatar = document.getElementById('userAvatar');
+const userDisplayName = document.getElementById('userDisplayName');
+const userHandle = document.getElementById('userHandle');
+const logoutBtn = document.getElementById('logoutBtn');
+
 const urlForm = document.getElementById('urlForm');
 const ytUrlInput = document.getElementById('ytUrlInput');
 const downloadUrlBtn = document.getElementById('downloadUrlBtn');
 const searchForm = document.getElementById('searchForm');
 const ytSearchInput = document.getElementById('ytSearchInput');
+const searchSuggestions = document.getElementById('searchSuggestions');
 const searchBtn = document.getElementById('searchBtn');
 const searchResultsSection = document.getElementById('searchResultsSection');
 const searchResultsGrid = document.getElementById('searchResultsGrid');
@@ -14,6 +31,7 @@ const emptyLibraryState = document.getElementById('emptyLibraryState');
 const libraryFilterInput = document.getElementById('libraryFilterInput');
 const offlineOnlyToggle = document.getElementById('offlineOnlyToggle');
 const saveAllOfflineBtn = document.getElementById('saveAllOfflineBtn');
+const clearAllOfflineBtn = document.getElementById('clearAllOfflineBtn');
 const mp3UploadInput = document.getElementById('mp3UploadInput');
 const trackCountEl = document.getElementById('trackCount');
 const offlineCountEl = document.getElementById('offlineCount');
@@ -23,6 +41,17 @@ const networkPill = document.getElementById('networkPill');
 const batteryInfoPill = document.getElementById('batteryInfoPill');
 const osBadge = document.getElementById('osBadge');
 const installAppBtn = document.getElementById('installAppBtn');
+const carModeBtn = document.getElementById('carModeBtn');
+const carModeOverlay = document.getElementById('carModeOverlay');
+const exitCarModeBtn = document.getElementById('exitCarModeBtn');
+const carCover = document.getElementById('carCover');
+const carTitle = document.getElementById('carTitle');
+const carArtist = document.getElementById('carArtist');
+const carCurrentTime = document.getElementById('carCurrentTime');
+const carDurationTime = document.getElementById('carDurationTime');
+const carPrevBtn = document.getElementById('carPrevBtn');
+const carPlayPauseBtn = document.getElementById('carPlayPauseBtn');
+const carNextBtn = document.getElementById('carNextBtn');
 const connectMobileBtn = document.getElementById('connectMobileBtn');
 const connectModal = document.getElementById('connectModal');
 const closeConnectModalBtn = document.getElementById('closeConnectModalBtn');
@@ -57,6 +86,8 @@ const muteBtn = document.getElementById('muteBtn');
 const volIcon = document.getElementById('volIcon');
 const muteIcon = document.getElementById('muteIcon');
 
+let currentUser = null;
+let authMode = 'login'; // 'login' | 'register'
 let tracks = [];
 let offlineIds = new Set();
 let currentTrackId = null;
@@ -305,42 +336,183 @@ function updateNetworkPill(isOnline) {
 
 window.addEventListener('online', () => {
   updateNetworkPill(true);
-  fetchTracks();
+  initAuthAndLoad();
 });
 
 window.addEventListener('offline', () => {
   updateNetworkPill(false);
   showBanner('ไม่มีการเชื่อมต่ออินเทอร์เน็ต — สลับไปเล่นเพลงที่เก็บออฟไลน์ไว้ได้ทันที', 'info', 4000);
-  fetchTracks();
+  initAuthAndLoad();
 });
 
 updateNetworkPill(navigator.onLine);
 
-// Offline Caching Helper
+function getActiveUserId() {
+  return currentUser?.id || 'guest';
+}
+
+function setAuthMode(mode) {
+  authMode = mode;
+  tabLoginBtn.classList.toggle('active', mode === 'login');
+  tabRegisterBtn.classList.toggle('active', mode === 'register');
+  displayNameGroup.classList.toggle('hidden', mode !== 'register');
+  authSubmitBtn.textContent = mode === 'login' ? 'เข้าสู่ระบบ' : 'สมัคร ID และเข้าใช้งาน';
+  authPassword.setAttribute('autocomplete', mode === 'login' ? 'current-password' : 'new-password');
+  authError.classList.add('hidden');
+}
+
+function showAuthScreen(message = '') {
+  authScreen.classList.remove('hidden');
+  userProfileCard.classList.add('hidden');
+  if (message) {
+    authError.textContent = message;
+    authError.classList.remove('hidden');
+  } else {
+    authError.classList.add('hidden');
+  }
+}
+
+function applyLoggedInUser(user) {
+  currentUser = user;
+  localStorage.setItem('ytmp3_last_user', JSON.stringify(user));
+  authScreen.classList.add('hidden');
+  userProfileCard.classList.remove('hidden');
+  userDisplayName.textContent = user.displayName || user.username;
+  userHandle.textContent = `@${user.username}`;
+  userAvatar.textContent = (user.displayName || user.username || 'U').slice(0, 1).toUpperCase();
+}
+
+tabLoginBtn.addEventListener('click', () => setAuthMode('login'));
+tabRegisterBtn.addEventListener('click', () => setAuthMode('register'));
+
+authForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  authError.classList.add('hidden');
+  authSubmitBtn.disabled = true;
+
+  const endpoint = authMode === 'register' ? '/api/auth/register' : '/api/auth/login';
+  const payload = {
+    username: authUsername.value.trim(),
+    password: authPassword.value,
+    ...(authMode === 'register' ? { displayName: authDisplayName.value.trim() } : {}),
+  };
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'เข้าสู่ระบบไม่สำเร็จ');
+
+    authPassword.value = '';
+    applyLoggedInUser(data.user);
+    await fetchTracks();
+    window.SocialApp?.onUserReady();
+    showBanner(`ยินดีต้อนรับ ${data.user.displayName || data.user.username}!`, 'success', 3000);
+  } catch (err) {
+    authError.textContent = err.message || 'เกิดข้อผิดพลาดในการเข้าสู่ระบบ';
+    authError.classList.remove('hidden');
+  } finally {
+    authSubmitBtn.disabled = false;
+  }
+});
+
+logoutBtn.addEventListener('click', async () => {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST' });
+  } catch {}
+  localStorage.removeItem('ytmp3_last_user');
+  currentUser = null;
+  tracks = [];
+  offlineIds = new Set();
+  audio.pause();
+  audio.removeAttribute('src');
+  currentTrackId = null;
+  playerTitle.textContent = 'ยังไม่ได้เลือกเพลง';
+  playerArtist.textContent = 'เลือกเพลงจากคลัง MP3 เพื่อเริ่มเล่น';
+  playerCover.innerHTML = '<span class="cover-placeholder">♪</span>';
+  renderTracks();
+  window.SocialApp?.onLogout();
+  setAuthMode('login');
+  showAuthScreen();
+});
+
+async function initAuthAndLoad() {
+  try {
+    const res = await fetch('/api/auth/me');
+    if (res.ok) {
+      const data = await res.json();
+      applyLoggedInUser(data.user);
+      await fetchTracks();
+      window.SocialApp?.onUserReady();
+      return;
+    }
+    if (res.status === 401) {
+      showAuthScreen();
+      return;
+    }
+  } catch {
+    // Offline fallback: let the last signed-in user access their offline library
+    const savedRaw = localStorage.getItem('ytmp3_last_user');
+    if (savedRaw) {
+      try {
+        const savedUser = JSON.parse(savedRaw);
+        if (savedUser && savedUser.id) {
+          applyLoggedInUser(savedUser);
+          await fetchTracks();
+          window.SocialApp?.onUserReady();
+          showBanner('เปิดใช้งานแบบออฟไลน์ด้วยบัญชีล่าสุดของคุณ', 'info', 3500);
+          return;
+        }
+      } catch {}
+    }
+  }
+  showAuthScreen();
+}
+
+// Offline Caching Helper (ONLY runs when user explicitly clicks Download!)
 async function cacheTrackOffline(track, silent = false) {
   try {
-    const audioRes = await fetch(`/api/stream/${encodeURIComponent(track.filename)}`);
+    let targetTrack = track;
+    if (targetTrack.hasFile === false || !targetTrack.filename) {
+      if (!targetTrack.sourceUrl) throw new Error('ไม่มีลิงก์ YouTube สำหรับดาวน์โหลด');
+      const redl = await fetch(`/api/tracks/${encodeURIComponent(targetTrack.id)}/redownload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(targetTrack),
+      });
+      const redlData = await redl.json();
+      if (!redl.ok) throw new Error(redlData.error || 'ดึงไฟล์ MP3 ไม่สำเร็จ');
+      targetTrack = redlData.track;
+      const idx = tracks.findIndex((t) => t.id === targetTrack.id);
+      if (idx >= 0) tracks[idx] = targetTrack;
+    }
+
+    const ownerParam = targetTrack.ownerId ? `?owner=${encodeURIComponent(targetTrack.ownerId)}` : '';
+    const audioRes = await fetch(`/api/stream/${encodeURIComponent(targetTrack.filename)}${ownerParam}`);
     if (!audioRes.ok) throw new Error('โหลดไฟล์ MP3 ไม่สำเร็จ');
     const audioBlob = await audioRes.blob();
 
     let coverBlob = null;
-    if (track.thumbnail) {
+    if (targetTrack.thumbnail) {
       try {
-        const coverRes = await fetch(track.thumbnail);
+        const coverRes = await fetch(targetTrack.thumbnail);
         if (coverRes.ok) coverBlob = await coverRes.blob();
       } catch {}
     }
 
-    await OfflineDB.saveTrackOffline(track, audioBlob, coverBlob);
-    offlineIds.add(track.id);
+    await OfflineDB.saveTrackOffline(getActiveUserId(), targetTrack, audioBlob, coverBlob);
+    offlineIds.add(targetTrack.id);
     renderTracks();
     if (!silent) {
-      showBanner(`บันทึก "${track.title}" + ข้อมูลเพลง ไว้ฟังออฟไลน์เรียบร้อย`, 'success', 3000);
+      showBanner(`ดาวน์โหลด "${targetTrack.title}" เก็บไว้ฟังออฟไลน์เรียบร้อย`, 'success', 3000);
     }
     return true;
   } catch (err) {
     if (!silent) {
-      showBanner(err.message || 'เก็บออฟไลน์ไม่สำเร็จ', 'error', 4000);
+      showBanner(err.message || 'ดาวน์โหลดออฟไลน์ไม่สำเร็จ', 'error', 4000);
     }
     return false;
   }
@@ -399,15 +571,38 @@ function renderTracks() {
           <div class="track-info">
             <div class="track-title-row">
               <div class="track-title">${escapeHtml(track.title)}</div>
-              ${isOffline ? '<span class="offline-badge">ออฟไลน์</span>' : ''}
+              ${
+                isOffline
+                  ? '<span class="offline-badge">ออฟไลน์</span>'
+                  : track.hasFile === false
+                  ? '<span class="cloud-badge">คลิกเพื่อโหลด MP3</span>'
+                  : ''
+              }
             </div>
-            <div class="track-sub">${escapeHtml(track.artist)}${track.album ? ` • ${escapeHtml(track.album)}` : ''} • ${formatSize(track.size)}</div>
+            <div class="track-sub">${escapeHtml(track.artist)}${track.album ? ` • ${escapeHtml(track.album)}` : ''}${track.size ? ` • ${formatSize(track.size)}` : ''}</div>
           </div>
           <div class="track-duration">${track.duration ? formatTime(track.duration) : '--:--'}</div>
           <div class="track-actions">
-            <button type="button" class="action-btn ${isOffline ? 'saved' : ''}" data-offline-id="${escapeHtml(track.id)}" title="${isOffline ? 'เก็บออฟไลน์แล้ว (คลิกเพื่อลบแคชออฟไลน์)' : 'เก็บไว้ฟังออฟไลน์'}" data-stop-play="true">
+            <button type="button" class="action-btn" data-add-pl-id="${escapeHtml(track.id)}" title="เพิ่มเข้าลิสต์เพลง" data-stop-play="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+            <button type="button" class="action-btn" data-share-id="${escapeHtml(track.id)}" title="แชร์เพลงนี้ให้เพื่อน" data-stop-play="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                <circle cx="18" cy="5" r="3" />
+                <circle cx="6" cy="12" r="3" />
+                <circle cx="18" cy="19" r="3" />
+                <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+              </svg>
+            </button>
+            <button type="button" class="action-btn ${isOffline ? 'saved' : ''}" data-offline-id="${escapeHtml(track.id)}" title="${isOffline ? 'ดาวน์โหลดแล้ว (คลิกเพื่อลบออกจากความจำเครื่อง)' : 'ดาวน์โหลดเพลงนี้ไว้ฟังออฟไลน์'}" data-stop-play="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
+                <polyline points="8 13 12 17 16 13" />
+                <line x1="12" y1="9" x2="12" y2="17" />
               </svg>
             </button>
             <button type="button" class="action-btn" data-meta-id="${escapeHtml(track.id)}" title="ดูข้อมูลเพลง / ดาวน์โหลดข้อมูล" data-stop-play="true">
@@ -439,20 +634,25 @@ function renderTracks() {
 }
 
 async function fetchTracks() {
+  if (!currentUser) return;
+  const uid = getActiveUserId();
   try {
-    offlineIds = await OfflineDB.getOfflineIds();
+    offlineIds = await OfflineDB.getOfflineIds(uid);
   } catch {
     offlineIds = new Set();
   }
 
   try {
     const res = await fetch('/api/tracks');
+    if (res.status === 401) {
+      showAuthScreen('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่');
+      return;
+    }
     if (!res.ok) throw new Error('Server offline');
     const data = await res.json();
     const serverTracks = Array.isArray(data.tracks) ? data.tracks : [];
-    const offlineTracks = await OfflineDB.getAllOfflineMetadata().catch(() => []);
+    const offlineTracks = await OfflineDB.getAllOfflineMetadata(uid).catch(() => []);
 
-    // Merge server tracks + any offline-only tracks
     const map = new Map();
     for (const t of serverTracks) map.set(t.id, t);
     for (const t of offlineTracks) {
@@ -461,29 +661,121 @@ async function fetchTracks() {
     tracks = Array.from(map.values());
     updateNetworkPill(navigator.onLine);
   } catch {
-    // Fallback to 100% IndexedDB offline library when server/network is unreachable
-    tracks = await OfflineDB.getAllOfflineMetadata().catch(() => []);
+    tracks = await OfflineDB.getAllOfflineMetadata(uid).catch(() => []);
     updateNetworkPill(false);
   }
 
   renderTracks();
+  window.SocialApp?.onTracksUpdated(tracks);
+}
+
+function syncMediaSessionPosition() {
+  if (!('mediaSession' in navigator) || !('setPositionState' in navigator.mediaSession)) return;
+  if (!Number.isFinite(audio.duration) || audio.duration <= 0) return;
+  try {
+    navigator.mediaSession.setPositionState({
+      duration: audio.duration,
+      playbackRate: audio.playbackRate || 1,
+      position: Math.min(audio.duration, Math.max(0, audio.currentTime || 0)),
+    });
+  } catch {}
 }
 
 function updateMediaSession(track, coverUrl) {
   if (!('mediaSession' in navigator) || !track) return;
   try {
+    const absCover = coverUrl ? new URL(coverUrl, window.location.origin).href : '';
+    const artwork = absCover
+      ? [
+          { src: absCover, sizes: '96x96', type: 'image/jpeg' },
+          { src: absCover, sizes: '128x128', type: 'image/jpeg' },
+          { src: absCover, sizes: '192x192', type: 'image/jpeg' },
+          { src: absCover, sizes: '256x256', type: 'image/jpeg' },
+          { src: absCover, sizes: '512x512', type: 'image/jpeg' },
+        ]
+      : [];
+
     navigator.mediaSession.metadata = new MediaMetadata({
       title: track.title || 'MP3 Track',
       artist: track.artist || 'Unknown Artist',
       album: track.album || 'YT-MP3 Player',
-      artwork: coverUrl ? [{ src: coverUrl, sizes: '512x512', type: 'image/jpeg' }] : [],
+      artwork,
     });
-    navigator.mediaSession.setActionHandler('play', () => audio.play().catch(() => {}));
-    navigator.mediaSession.setActionHandler('pause', () => audio.pause());
+
+    navigator.mediaSession.setActionHandler('play', () => {
+      if (window.SocialApp?.isInRoom()) window.SocialApp.toggleRoomPlayPause();
+      else audio.play().catch(() => {});
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      if (window.SocialApp?.isInRoom()) window.SocialApp.toggleRoomPlayPause();
+      else audio.pause();
+    });
+    navigator.mediaSession.setActionHandler('stop', () => {
+      audio.pause();
+      audio.currentTime = 0;
+    });
     navigator.mediaSession.setActionHandler('previoustrack', playPrev);
-    navigator.mediaSession.setActionHandler('nexttrack', () => playNext(false));
+    navigator.mediaSession.setActionHandler('nexttrack', () => {
+      if (window.SocialApp?.isInRoom()) window.SocialApp.roomNext();
+      else playNext(false);
+    });
+    navigator.mediaSession.setActionHandler('seekbackward', (details) => {
+      const skip = details?.seekOffset || 10;
+      audio.currentTime = Math.max(0, (audio.currentTime || 0) - skip);
+      syncMediaSessionPosition();
+    });
+    navigator.mediaSession.setActionHandler('seekforward', (details) => {
+      const skip = details?.seekOffset || 10;
+      if (Number.isFinite(audio.duration)) {
+        audio.currentTime = Math.min(audio.duration, (audio.currentTime || 0) + skip);
+        syncMediaSessionPosition();
+      }
+    });
+    navigator.mediaSession.setActionHandler('seekto', (details) => {
+      if (typeof details?.seekTime === 'number' && Number.isFinite(audio.duration)) {
+        audio.currentTime = Math.min(audio.duration, Math.max(0, details.seekTime));
+        if (window.SocialApp?.isInRoom()) window.SocialApp.roomSeek(audio.currentTime);
+        syncMediaSessionPosition();
+      }
+    });
   } catch {}
 }
+
+let carWakeLock = null;
+
+async function enterCarMode() {
+  carModeOverlay?.classList.remove('hidden');
+  syncCarModeUi();
+  if ('wakeLock' in navigator) {
+    try {
+      carWakeLock = await navigator.wakeLock.request('screen');
+    } catch {}
+  }
+}
+
+function exitCarMode() {
+  carModeOverlay?.classList.add('hidden');
+  if (carWakeLock) {
+    carWakeLock.release().catch(() => {});
+    carWakeLock = null;
+  }
+}
+
+function syncCarModeUi() {
+  if (!carTitle) return;
+  carTitle.textContent = playerTitle.textContent;
+  carArtist.textContent = playerArtist.textContent;
+  carCover.innerHTML = playerCover.innerHTML;
+  carPlayPauseBtn.textContent = audio.paused ? '▶' : '⏸';
+  carCurrentTime.textContent = formatTime(audio.currentTime);
+  carDurationTime.textContent = formatTime(audio.duration);
+}
+
+carModeBtn?.addEventListener('click', enterCarMode);
+exitCarModeBtn?.addEventListener('click', exitCarMode);
+carPrevBtn?.addEventListener('click', () => prevBtn.click());
+carPlayPauseBtn?.addEventListener('click', () => playPauseBtn.click());
+carNextBtn?.addEventListener('click', () => nextBtn.click());
 
 function updatePlayIcons() {
   if (audio.paused) {
@@ -493,12 +785,16 @@ function updatePlayIcons() {
     playIcon.classList.add('hidden');
     pauseIcon.classList.remove('hidden');
   }
+  if ('mediaSession' in navigator) {
+    navigator.mediaSession.playbackState = audio.paused ? 'paused' : 'playing';
+  }
+  syncCarModeUi();
   renderTracks();
 }
 
-async function playTrackById(id) {
-  const track = tracks.find((t) => t.id === id);
+async function playTrackObject(track, options = {}) {
   if (!track) return;
+  const { startAt = 0, autoPlay = true } = options;
 
   currentTrackId = track.id;
 
@@ -511,12 +807,12 @@ async function playTrackById(id) {
     currentCoverObjectUrl = null;
   }
 
-  let audioSrc = `/api/stream/${encodeURIComponent(track.filename)}`;
-  let coverSrc = track.thumbnail || '';
+  let audioSrc = '';
+  let coverSrc = track.thumbnail || track.remoteThumbnail || '';
 
-  // Prefer IndexedDB offline blob (zero network / works completely offline / saves battery)
+  // 1. Prefer IndexedDB offline blob
   try {
-    const cached = await OfflineDB.getOfflineTrack(track.id);
+    const cached = await OfflineDB.getOfflineTrack(getActiveUserId(), track.id);
     if (cached && cached.audioBlob) {
       currentObjectUrl = URL.createObjectURL(cached.audioBlob);
       audioSrc = currentObjectUrl;
@@ -527,10 +823,61 @@ async function playTrackById(id) {
     }
   } catch {}
 
+  // 2. If not cached offline and server doesn't have the file, auto re-download from sourceUrl!
+  if (!audioSrc && (track.hasFile === false || !track.filename)) {
+    if (!track.sourceUrl) {
+      showBanner('เพลงนี้ยังไม่มีไฟล์ MP3 และไม่มีลิงก์ YouTube สำหรับโหลดใหม่', 'error', 4000);
+      return;
+    }
+    if (!navigator.onLine) {
+      showBanner('เพลงนี้ยังไม่ได้โหลดลงเครื่อง กรุณาต่อเน็ตเพื่อโหลดครั้งแรก', 'error', 4500);
+      return;
+    }
+    showBanner(`กำลังโหลดไฟล์ MP3 ของ "${track.title}" ใหม่จากลิสต์ของคุณ...`, 'info');
+    try {
+      const res = await fetch(`/api/tracks/${encodeURIComponent(track.id)}/redownload`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(track),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'โหลดเพลงใหม่ไม่สำเร็จ');
+      const updated = data.track;
+      const idx = tracks.findIndex((t) => t.id === updated.id);
+      if (idx >= 0) tracks[idx] = updated;
+      track = updated;
+      coverSrc = updated.thumbnail || coverSrc;
+      audioSrc = `/api/stream/${encodeURIComponent(updated.filename)}?owner=${encodeURIComponent(updated.ownerId || getActiveUserId())}`;
+      showBanner(`พร้อมเล่น "${updated.title}" แล้ว (ยังไม่บันทึกลงความจำเครื่อง กดปุ่มดาวน์โหลดหากต้องการฟังออฟไลน์)`, 'success', 3500);
+    } catch (err) {
+      showBanner(err.message || 'โหลดเพลงใหม่ไม่สำเร็จ', 'error', 5000);
+      return;
+    }
+  }
+
+  if (!audioSrc && track.filename) {
+    const ownerParam = track.ownerId ? `?owner=${encodeURIComponent(track.ownerId)}` : '';
+    audioSrc = `/api/stream/${encodeURIComponent(track.filename)}${ownerParam}`;
+  }
+
   audio.src = audioSrc;
-  audio.play().catch(() => {
-    showBanner('ไม่สามารถเล่นเพลงนี้ได้ในโหมดออฟไลน์ กรุณากดเก็บออฟไลน์ก่อนขณะออนไลน์', 'error', 4500);
-  });
+  if (startAt > 0) {
+    audio.addEventListener(
+      'loadedmetadata',
+      () => {
+        if (Number.isFinite(audio.duration) && startAt < audio.duration) {
+          audio.currentTime = startAt;
+        }
+      },
+      { once: true }
+    );
+  }
+
+  if (autoPlay) {
+    audio.play().catch(() => {
+      showBanner('แตะปุ่มเล่น ▶ เพื่อเริ่มฟังเพลง (เบราว์เซอร์บล็อกการเล่นอัตโนมัติ)', 'info', 4000);
+    });
+  }
 
   playerTitle.textContent = track.title;
   playerArtist.textContent = `${track.artist || 'MP3'}${offlineIds.has(track.id) ? ' • ออฟไลน์' : ''}`;
@@ -542,6 +889,12 @@ async function playTrackById(id) {
 
   updateMediaSession(track, coverSrc);
   updatePlayIcons();
+}
+
+async function playTrackById(id) {
+  const track = tracks.find((t) => t.id === id);
+  if (!track) return;
+  await playTrackObject(track);
 }
 
 function playNext(fromEnded = false) {
@@ -617,9 +970,8 @@ async function downloadFromYouTube(url, triggerBtn = null) {
     tracks.unshift(data.track);
     renderTracks();
 
-    // Auto-save to IndexedDB for instant offline playback
-    await cacheTrackOffline(data.track, true);
-    showBanner(`เพิ่ม "${data.track.title}" พร้อมข้อมูลเพลง และเก็บออฟไลน์เรียบร้อย!`, 'success', 4500);
+    // Do NOT auto-download into phone storage unless user explicitly clicks Download
+    showBanner(`เพิ่ม "${data.track.title}" เข้าคลังแล้ว (กดปุ่มดาวน์โหลดหากต้องการเก็บฟังออฟไลน์)`, 'success', 4500);
     playTrackById(data.track.id);
   } catch (err) {
     showBanner(err.message || 'เกิดข้อผิดพลาดในการดึงเพลง', 'error', 6000);
@@ -693,18 +1045,35 @@ exportMetaJsonBtn.addEventListener('click', () => {
 saveAllOfflineBtn.addEventListener('click', async () => {
   const pending = tracks.filter((t) => !offlineIds.has(t.id));
   if (pending.length === 0) {
-    showBanner('เพลงทั้งหมดในคลังพร้อมเล่นออฟไลน์แล้ว!', 'success', 3000);
+    showBanner('ดาวน์โหลดครบทุกเพลงในคลังแล้ว!', 'success', 3000);
     return;
   }
   saveAllOfflineBtn.disabled = true;
-  showBanner(`กำลังเก็บเพลงและข้อมูลเพลงลงเครื่อง ${pending.length} เพลง...`, 'info');
+  showBanner(`กำลังดาวน์โหลดทั้งหมด ${pending.length} เพลงเก็บลงเครื่อง...`, 'info');
   let saved = 0;
-  for (const track of pending) {
+  for (let i = 0; i < pending.length; i += 1) {
+    const track = pending[i];
+    showBanner(`กำลังดาวน์โหลด (${i + 1}/${pending.length}): ${track.title}`, 'info');
     const ok = await cacheTrackOffline(track, true);
     if (ok) saved += 1;
   }
   saveAllOfflineBtn.disabled = false;
-  showBanner(`เก็บออฟไลน์สำเร็จ ${saved}/${pending.length} เพลงแล้ว!`, 'success', 4000);
+  showBanner(`ดาวน์โหลดออฟไลน์สำเร็จ ${saved}/${pending.length} เพลงแล้ว!`, 'success', 4000);
+});
+
+clearAllOfflineBtn?.addEventListener('click', async () => {
+  if (offlineIds.size === 0) {
+    showBanner('ยังไม่มีไฟล์ออฟไลน์ในความจำเครื่อง', 'info', 2500);
+    return;
+  }
+  const uid = getActiveUserId();
+  const ids = Array.from(offlineIds);
+  for (const id of ids) {
+    await OfflineDB.removeOfflineTrack(uid, id).catch(() => {});
+  }
+  offlineIds.clear();
+  renderTracks();
+  showBanner(`ล้างไฟล์ออฟไลน์ออกทั้งหมด ${ids.length} เพลงแล้ว (คืนพื้นที่ความจำเรียบร้อย ลิสต์เพลงยังอยู่ครบ)`, 'success', 4000);
 });
 
 urlForm.addEventListener('submit', async (e) => {
@@ -715,27 +1084,43 @@ urlForm.addEventListener('submit', async (e) => {
   ytUrlInput.value = '';
 });
 
-searchForm.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const q = ytSearchInput.value.trim();
-  if (!q) return;
+let suggestDebounce = null;
+let autoSearchDebounce = null;
+let activeSearchController = null;
+let lastSearchedQuery = '';
+
+function hideSuggestions() {
+  searchSuggestions?.classList.add('hidden');
+}
+
+async function performYouTubeSearch(query, { silent = false } = {}) {
+  const q = String(query || '').trim();
+  if (!q || q.length < 2) return;
   if (!navigator.onLine) {
-    showBanner('โหมดออฟไลน์ไม่สามารถค้นหาบน YouTube ได้', 'error', 3500);
+    if (!silent) showBanner('โหมดออฟไลน์ไม่สามารถค้นหาบน YouTube ได้', 'error', 3500);
     return;
   }
 
+  if (activeSearchController) {
+    activeSearchController.abort();
+  }
+  activeSearchController = new AbortController();
+  lastSearchedQuery = q;
+
   searchBtn.disabled = true;
   searchBtn.textContent = 'กำลังค้นหา...';
-  showBanner(`กำลังค้นหา "${q}" บน YouTube...`, 'info');
+  if (!silent) showBanner(`กำลังค้นหา "${q}" บน YouTube...`, 'info');
 
   try {
-    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`);
+    const res = await fetch(`/api/search?q=${encodeURIComponent(q)}`, {
+      signal: activeSearchController.signal,
+    });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'ค้นหาไม่สำเร็จ');
 
     const results = data.results || [];
     if (results.length === 0) {
-      showBanner('ไม่พบผลลัพธ์บน YouTube', 'error', 4000);
+      if (!silent) showBanner('ไม่พบผลลัพธ์บน YouTube', 'error', 4000);
       searchResultsSection.classList.add('hidden');
       return;
     }
@@ -750,9 +1135,11 @@ searchForm.addEventListener('submit', async (e) => {
           </div>
           <div class="search-card-body">
             <div class="search-card-title">${escapeHtml(item.title)}</div>
-            <div class="search-card-artist">${escapeHtml(item.artist)}</div>
+            <div class="search-card-artist">
+              <span class="artist-link" data-search-artist="${escapeHtml(item.artist)}" title="คลิกเพื่อค้นหาเพลงทั้งหมดของวง/ศิลปินนี้">${escapeHtml(item.artist)}</span>
+            </div>
             <button type="button" class="btn-primary result-download-btn" data-url="${escapeHtml(item.url)}">
-              ดึงเป็น MP3 + ออฟไลน์
+              เพิ่มเข้าคลัง MP3
             </button>
           </div>
         </article>
@@ -761,13 +1148,75 @@ searchForm.addEventListener('submit', async (e) => {
       .join('');
 
     searchResultsSection.classList.remove('hidden');
-    statusBanner.classList.add('hidden');
+    if (!silent) statusBanner.classList.add('hidden');
   } catch (err) {
-    showBanner(err.message || 'ค้นหาไม่สำเร็จ', 'error', 5000);
+    if (err.name === 'AbortError') return;
+    if (!silent) showBanner(err.message || 'ค้นหาไม่สำเร็จ', 'error', 5000);
   } finally {
     searchBtn.disabled = false;
     searchBtn.textContent = 'ค้นหา YouTube';
   }
+}
+
+ytSearchInput.addEventListener('input', () => {
+  const q = ytSearchInput.value.trim();
+  clearTimeout(suggestDebounce);
+  clearTimeout(autoSearchDebounce);
+
+  if (q.length < 2) {
+    hideSuggestions();
+    return;
+  }
+
+  // 1. Instant YouTube autocomplete suggestions (220ms)
+  suggestDebounce = setTimeout(async () => {
+    if (!navigator.onLine) return;
+    try {
+      const res = await fetch(`/api/suggest?q=${encodeURIComponent(q)}`);
+      if (!res.ok) return;
+      const data = await res.json();
+      const list = Array.isArray(data.suggestions) ? data.suggestions : [];
+      if (list.length === 0 || ytSearchInput.value.trim() !== q) {
+        hideSuggestions();
+        return;
+      }
+      searchSuggestions.innerHTML = list
+        .map(
+          (item) =>
+            `<button type="button" class="suggest-item" data-suggest="${escapeHtml(item)}">🔍 ${escapeHtml(item)}</button>`
+        )
+        .join('');
+      searchSuggestions.classList.remove('hidden');
+    } catch {}
+  }, 220);
+
+  // 2. Automatic YouTube search after pausing typing (750ms)
+  autoSearchDebounce = setTimeout(() => {
+    if (q !== lastSearchedQuery) {
+      performYouTubeSearch(q, { silent: true });
+    }
+  }, 750);
+});
+
+searchSuggestions?.addEventListener('click', (e) => {
+  const item = e.target.closest('[data-suggest]');
+  if (!item) return;
+  const val = item.getAttribute('data-suggest');
+  ytSearchInput.value = val;
+  hideSuggestions();
+  clearTimeout(autoSearchDebounce);
+  performYouTubeSearch(val);
+});
+
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('.search-wrap')) hideSuggestions();
+});
+
+searchForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  hideSuggestions();
+  clearTimeout(autoSearchDebounce);
+  await performYouTubeSearch(ytSearchInput.value.trim());
 });
 
 clearSearchBtn.addEventListener('click', () => {
@@ -776,6 +1225,17 @@ clearSearchBtn.addEventListener('click', () => {
 });
 
 searchResultsGrid.addEventListener('click', (e) => {
+  const artistEl = e.target.closest('[data-search-artist]');
+  if (artistEl) {
+    const artist = artistEl.getAttribute('data-search-artist');
+    if (artist) {
+      ytSearchInput.value = artist;
+      hideSuggestions();
+      performYouTubeSearch(artist);
+    }
+    return;
+  }
+
   const btn = e.target.closest('.result-download-btn');
   if (!btn) return;
   const url = btn.getAttribute('data-url');
@@ -783,6 +1243,23 @@ searchResultsGrid.addEventListener('click', (e) => {
 });
 
 trackListEl.addEventListener('click', async (e) => {
+  const addPlBtn = e.target.closest('[data-add-pl-id]');
+  if (addPlBtn) {
+    e.stopPropagation();
+    const id = addPlBtn.getAttribute('data-add-pl-id');
+    const track = tracks.find((t) => t.id === id);
+    if (track) window.SocialApp?.openAddToPlaylist(track);
+    return;
+  }
+
+  const shareBtn = e.target.closest('[data-share-id]');
+  if (shareBtn) {
+    e.stopPropagation();
+    const id = shareBtn.getAttribute('data-share-id');
+    window.SocialApp?.shareTrack(id);
+    return;
+  }
+
   const offlineBtn = e.target.closest('[data-offline-id]');
   if (offlineBtn) {
     e.stopPropagation();
@@ -791,7 +1268,7 @@ trackListEl.addEventListener('click', async (e) => {
     if (!track) return;
 
     if (offlineIds.has(id)) {
-      await OfflineDB.removeOfflineTrack(id);
+      await OfflineDB.removeOfflineTrack(getActiveUserId(), id);
       offlineIds.delete(id);
       renderTracks();
       showBanner(`ลบแคชออฟไลน์ของ "${track.title}" แล้ว`, 'info', 2500);
@@ -816,7 +1293,7 @@ trackListEl.addEventListener('click', async (e) => {
     const id = deleteBtn.getAttribute('data-delete-id');
     try {
       await fetch(`/api/tracks/${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
-      await OfflineDB.removeOfflineTrack(id).catch(() => {});
+      await OfflineDB.removeOfflineTrack(getActiveUserId(), id).catch(() => {});
       offlineIds.delete(id);
 
       if (currentTrackId === id) {
@@ -864,8 +1341,6 @@ mp3UploadInput.addEventListener('change', async () => {
       const data = await res.json();
       if (res.ok && data.track) {
         tracks.unshift(data.track);
-        await OfflineDB.saveTrackOffline(data.track, file, null).catch(() => {});
-        offlineIds.add(data.track.id);
         uploadedCount += 1;
       }
     } catch {
@@ -880,7 +1355,7 @@ mp3UploadInput.addEventListener('change', async () => {
         filename: file.name,
         createdAt: new Date().toISOString(),
       };
-      await OfflineDB.saveTrackOffline(localTrack, file, null).catch(() => {});
+      await OfflineDB.saveTrackOffline(getActiveUserId(), localTrack, file, null).catch(() => {});
       tracks.unshift(localTrack);
       offlineIds.add(localTrack.id);
       uploadedCount += 1;
@@ -898,6 +1373,10 @@ libraryFilterInput.addEventListener('input', renderTracks);
 offlineOnlyToggle.addEventListener('change', renderTracks);
 
 playPauseBtn.addEventListener('click', () => {
+  if (window.SocialApp?.isInRoom()) {
+    window.SocialApp.toggleRoomPlayPause();
+    return;
+  }
   if (!currentTrackId) {
     const list = getFilteredTracks();
     if (list.length > 0) playTrackById(list[0].id);
@@ -908,7 +1387,13 @@ playPauseBtn.addEventListener('click', () => {
 });
 
 prevBtn.addEventListener('click', playPrev);
-nextBtn.addEventListener('click', () => playNext(false));
+nextBtn.addEventListener('click', () => {
+  if (window.SocialApp?.isInRoom()) {
+    window.SocialApp.roomNext();
+    return;
+  }
+  playNext(false);
+});
 
 shuffleBtn.addEventListener('click', () => {
   isShuffle = !isShuffle;
@@ -926,10 +1411,18 @@ repeatBtn.addEventListener('click', () => {
 
 audio.addEventListener('play', updatePlayIcons);
 audio.addEventListener('pause', updatePlayIcons);
-audio.addEventListener('ended', () => playNext(true));
+audio.addEventListener('ended', () => {
+  if (window.SocialApp?.isInRoom()) {
+    window.SocialApp.roomNext();
+  } else {
+    playNext(true);
+  }
+});
 
 audio.addEventListener('loadedmetadata', () => {
   durationTimeEl.textContent = formatTime(audio.duration);
+  if (carDurationTime) carDurationTime.textContent = formatTime(audio.duration);
+  syncMediaSessionPosition();
 });
 
 // Battery-aware UI progress updates
@@ -943,7 +1436,10 @@ audio.addEventListener('timeupdate', () => {
   if (!isSeeking && audio.duration) {
     seekBar.value = (audio.currentTime / audio.duration) * 100;
   }
-  currentTimeEl.textContent = formatTime(audio.currentTime);
+  const formatted = formatTime(audio.currentTime);
+  currentTimeEl.textContent = formatted;
+  if (carCurrentTime) carCurrentTime.textContent = formatted;
+  syncMediaSessionPosition();
 });
 
 seekBar.addEventListener('input', () => {
@@ -956,7 +1452,11 @@ seekBar.addEventListener('input', () => {
 
 seekBar.addEventListener('change', () => {
   if (audio.duration) {
-    audio.currentTime = (Number(seekBar.value) / 100) * audio.duration;
+    const pos = (Number(seekBar.value) / 100) * audio.duration;
+    audio.currentTime = pos;
+    if (window.SocialApp?.isInRoom()) {
+      window.SocialApp.roomSeek(pos);
+    }
   }
   isSeeking = false;
 });
@@ -989,6 +1489,7 @@ muteBtn.addEventListener('click', () => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (!authScreen.classList.contains('hidden')) return;
   const tag = document.activeElement?.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -1002,4 +1503,4 @@ document.addEventListener('keydown', (e) => {
   }
 });
 
-fetchTracks();
+initAuthAndLoad();

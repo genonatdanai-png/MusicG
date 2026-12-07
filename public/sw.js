@@ -1,10 +1,11 @@
-const CACHE_NAME = 'yt-mp3-shell-v2';
+const CACHE_NAME = 'yt-mp3-shell-v8';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/styles.css',
   '/offline-db.js',
   '/app.js',
+  '/social.js',
   '/manifest.json',
   '/icon.svg',
 ];

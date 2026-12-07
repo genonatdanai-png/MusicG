@@ -15,6 +15,48 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- Auth Overlay (Login / Register) -->
+  <div id="authScreen" class="auth-screen hidden">
+    <div class="auth-card">
+      <div class="auth-brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 18V5l12-2v13" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
+        </div>
+        <div>
+          <h2>YT-MP3 Player</h2>
+          <p>เข้าสู่ระบบด้วย ID ส่วนตัวเพื่อแยกคลังเพลง</p>
+        </div>
+      </div>
+
+      <div class="auth-tabs">
+        <button type="button" id="tabLoginBtn" class="auth-tab active">เข้าสู่ระบบ</button>
+        <button type="button" id="tabRegisterBtn" class="auth-tab">สมัคร ID ใหม่</button>
+      </div>
+
+      <div id="authError" class="status-banner error hidden"></div>
+
+      <form id="authForm" class="stack-form">
+        <div id="displayNameGroup" class="hidden">
+          <label class="field-label" for="authDisplayName">ชื่อที่แสดง (ไม่บังคับ)</label>
+          <input type="text" id="authDisplayName" placeholder="เช่น บอส, มิน, Music Lover" autocomplete="name" />
+        </div>
+        <div>
+          <label class="field-label" for="authUsername">ชื่อผู้ใช้ (ID)</label>
+          <input type="text" id="authUsername" placeholder="ภาษาอังกฤษ/ตัวเลข 3-24 ตัว" autocomplete="username" required />
+        </div>
+        <div>
+          <label class="field-label" for="authPassword">รหัสผ่าน</label>
+          <input type="password" id="authPassword" placeholder="อย่างน้อย 4 ตัวอักษร" autocomplete="current-password" required />
+        </div>
+        <button type="submit" id="authSubmitBtn" class="btn-primary">เข้าสู่ระบบ</button>
+      </form>
+    </div>
+  </div>
+
   <div class="app-shell">
     <aside class="sidebar">
       <div class="brand">
@@ -31,6 +73,15 @@
         </div>
       </div>
 
+      <div id="userProfileCard" class="user-profile-card hidden">
+        <div class="user-avatar" id="userAvatar">U</div>
+        <div class="user-meta">
+          <strong id="userDisplayName">User</strong>
+          <span id="userHandle">@user</span>
+        </div>
+        <button type="button" id="logoutBtn" class="btn-ghost" title="ออกจากระบบ">ออก</button>
+      </div>
+
       <div class="status-pills">
         <span id="networkPill" class="pill online">● ออนไลน์</span>
         <span id="batteryInfoPill" class="pill neutral hidden">🔋 --%</span>
@@ -38,6 +89,9 @@
       </div>
 
       <div class="device-actions">
+        <button type="button" id="carModeBtn" class="btn-primary full-width">
+          โหมดขับรถ (CarPlay / Android Auto)
+        </button>
         <button type="button" id="installAppBtn" class="btn-secondary full-width hidden">
           ติดตั้งแอปลงเครื่อง (PWA)
         </button>
@@ -114,22 +168,32 @@
 
     <main class="main-content">
       <header class="topbar">
-        <form id="searchForm" class="search-bar">
-          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="11" cy="11" r="8" />
-            <path d="m21 21-4.35-4.35" stroke-linecap="round" />
-          </svg>
-          <input
-            type="text"
-            id="ytSearchInput"
-            placeholder="ค้นหาเพลงบน YouTube เช่น ชื่อเพลง หรือศิลปิน..."
-            autocomplete="off"
-          />
-          <button type="submit" id="searchBtn" class="btn-secondary">ค้นหา YouTube</button>
-        </form>
+        <div class="search-wrap">
+          <form id="searchForm" class="search-bar">
+            <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="11" cy="11" r="8" />
+              <path d="m21 21-4.35-4.35" stroke-linecap="round" />
+            </svg>
+            <input
+              type="text"
+              id="ytSearchInput"
+              placeholder="พิมพ์ชื่อวง ศิลปิน หรือชื่อเพลง ระบบจะค้นหาอัตโนมัติ..."
+              autocomplete="off"
+            />
+            <button type="submit" id="searchBtn" class="btn-secondary">ค้นหา YouTube</button>
+          </form>
+          <div id="searchSuggestions" class="search-suggestions hidden" role="listbox"></div>
+        </div>
       </header>
 
       <div id="statusBanner" class="status-banner hidden" role="status"></div>
+
+      <nav class="view-tabs" aria-label="เมนูหลัก">
+        <button type="button" class="view-tab active" data-view="library">คลังเพลงของฉัน</button>
+        <button type="button" class="view-tab" data-view="playlists">ลิสต์เพลง (Playlist)</button>
+        <button type="button" class="view-tab" data-view="explore">ฟังลิสต์คนอื่น / แชร์</button>
+        <button type="button" class="view-tab" data-view="group">ฟังเป็นกลุ่ม <span id="roomLiveDot" class="live-dot hidden"></span></button>
+      </nav>
 
       <section id="searchResultsSection" class="content-section hidden">
         <div class="section-header">
@@ -139,19 +203,23 @@
         <div id="searchResultsGrid" class="search-grid"></div>
       </section>
 
-      <section class="content-section library-section">
+      <!-- VIEW 1: LIBRARY -->
+      <section id="viewLibrary" class="content-section library-section">
         <div class="section-header">
           <div>
             <h2>คลังเพลง MP3 ของฉัน</h2>
-            <p class="subtext">คลิกเพื่อเล่น • กดไอคอนก้อนเมฆเพื่อเก็บลงเครื่องไว้ฟังออฟไลน์ 100%</p>
+            <p class="subtext">ลิสต์เพลงผูกกับ ID ของคุณ (ไม่หายแม้เปลี่ยนเครื่อง — ถ้ายังไม่ได้โหลด คลิกเล่นจะโหลด MP3 ให้อัตโนมัติ)</p>
           </div>
           <div class="library-tools">
-            <button type="button" id="saveAllOfflineBtn" class="btn-secondary" title="บันทึกทุกเพลงลงเครื่องเพื่อเล่นออฟไลน์">
-              เก็บทั้งหมดไว้ออฟไลน์
+            <button type="button" id="saveAllOfflineBtn" class="btn-primary" title="ดาวน์โหลดทุกเพลงเก็บลงเครื่องไว้ฟังออฟไลน์">
+              ดาวน์โหลดทั้งหมด (ออฟไลน์)
+            </button>
+            <button type="button" id="clearAllOfflineBtn" class="btn-ghost" title="ลบไฟล์แคชออฟไลน์ทั้งหมดเพื่อคืนพื้นที่ความจำ">
+              ล้างความจำออฟไลน์
             </button>
             <label class="checkbox-pill">
               <input type="checkbox" id="offlineOnlyToggle" />
-              <span>เฉพาะออฟไลน์</span>
+              <span>เฉพาะที่ดาวน์โหลดแล้ว</span>
             </label>
             <input
               type="text"
@@ -171,7 +239,149 @@
 
         <div id="trackList" class="track-list"></div>
       </section>
+
+      <!-- VIEW 2: PLAYLISTS -->
+      <section id="viewPlaylists" class="content-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>ลิสต์เพลงของฉัน (Playlists)</h2>
+            <p class="subtext">สร้างลิสต์เพลงส่วนตัว หรือเปิดเป็นสาธารณะเพื่อแชร์ให้เพื่อนฟัง</p>
+          </div>
+          <div class="library-tools">
+            <button type="button" id="backupListBtn" class="btn-secondary">สำรองลิสต์ (.json)</button>
+            <label class="btn-secondary" style="cursor:pointer;">
+              กู้คืนลิสต์
+              <input type="file" id="restoreListInput" accept=".json,application/json" hidden />
+            </label>
+          </div>
+        </div>
+
+        <form id="createPlaylistForm" class="inline-card-form">
+          <input type="text" id="newPlaylistName" placeholder="ตั้งชื่อลิสต์เพลงใหม่ เช่น เพลงขับรถ, ฟังก่อนนอน..." required />
+          <label class="checkbox-pill">
+            <input type="checkbox" id="newPlaylistPublic" checked />
+            <span>เปิดสาธารณะ (แชร์ได้)</span>
+          </label>
+          <button type="submit" class="btn-primary">สร้างลิสต์</button>
+        </form>
+
+        <div id="myPlaylistsGrid" class="playlist-grid"></div>
+        <div id="activePlaylistDetail" class="playlist-detail hidden"></div>
+      </section>
+
+      <!-- VIEW 3: EXPLORE & SHARED -->
+      <section id="viewExplore" class="content-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>ฟังลิสต์เพลงของคนอื่น & เปิดรหัสแชร์</h2>
+            <p class="subtext">ใส่รหัสลิสต์ (PL-XXXX) หรือรหัสเพลง (TR-XXXX) หรือเลือกฟังลิสต์สาธารณะด้านล่าง</p>
+          </div>
+        </div>
+
+        <form id="openCodeForm" class="inline-card-form">
+          <input type="text" id="shareCodeInput" placeholder="วางรหัสแชร์ เช่น PL-8F3A21 หรือ TR-1B2C3D หรือค้นหาชื่อเพื่อน..." />
+          <button type="submit" class="btn-primary">เปิด / ค้นหา</button>
+        </form>
+
+        <div id="sharedTrackPreview" class="panel-card hidden"></div>
+        <div id="publicPlaylistsGrid" class="playlist-grid"></div>
+        <div id="publicPlaylistDetail" class="playlist-detail hidden"></div>
+      </section>
+
+      <!-- VIEW 4: GROUP LISTENING ROOM -->
+      <section id="viewGroup" class="content-section hidden">
+        <div class="section-header">
+          <div>
+            <h2>ห้องฟังเพลงเป็นกลุ่ม (Listen Together)</h2>
+            <p class="subtext">สร้างห้องแล้วส่งรหัสให้เพื่อน ทุกคนจะได้ยินเพลงเดียวกันและซิงก์เวลาพร้อมกันแบบเรียลไทม์</p>
+          </div>
+        </div>
+
+        <div id="roomLobby" class="room-lobby">
+          <form id="createRoomForm" class="panel-card stack-form">
+            <h3>สร้างห้องฟังเพลงใหม่</h3>
+            <input type="text" id="newRoomNameInput" placeholder="ชื่อห้อง เช่น ปาร์ตี้คืนวันศุกร์..." />
+            <button type="submit" class="btn-primary">สร้างห้องฟังเป็นกลุ่ม</button>
+          </form>
+
+          <form id="joinRoomForm" class="panel-card stack-form">
+            <h3>เข้าห้องด้วยรหัส</h3>
+            <input type="text" id="joinRoomCodeInput" placeholder="ใส่รหัสห้อง เช่น RM-4K9P2A" required />
+            <button type="submit" class="btn-secondary">เข้าร่วมห้อง</button>
+          </form>
+        </div>
+
+        <div id="activeRoomPanel" class="active-room hidden">
+          <div class="room-header-card">
+            <div>
+              <h3 id="roomTitleText">ห้องฟังเพลง</h3>
+              <p class="subtext">รหัสห้อง: <strong id="roomCodeText">RM-XXXX</strong> • ผู้ฟัง: <strong id="roomMemberCount">1</strong> คน</p>
+            </div>
+            <div class="library-tools">
+              <button type="button" id="copyRoomLinkBtn" class="btn-secondary">คัดลอกลิงก์ชวนเพื่อน</button>
+              <button type="button" id="leaveRoomBtn" class="btn-ghost">ออกจากห้อง</button>
+            </div>
+          </div>
+
+          <div class="room-layout">
+            <div class="panel-card">
+              <div class="section-header" style="margin-bottom:10px;">
+                <h3>คิวเพลงในห้อง</h3>
+                <select id="roomAddTrackSelect"></select>
+                <button type="button" id="roomAddTrackBtn" class="btn-secondary">+ เพิ่มเข้าคิว</button>
+              </div>
+              <div id="roomQueueList" class="track-list"></div>
+            </div>
+
+            <div class="panel-card room-side-panel">
+              <h3>สมาชิกในห้อง</h3>
+              <div id="roomMembersList" class="member-chips"></div>
+              <h3 style="margin-top:12px;">แชทในห้อง</h3>
+              <div id="roomChatBox" class="chat-box"></div>
+              <form id="roomChatForm" class="chat-form">
+                <input type="text" id="roomChatInput" placeholder="พิมพ์คุยกับเพื่อนในห้อง..." autocomplete="off" />
+                <button type="submit" class="btn-primary">ส่ง</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
     </main>
+  </div>
+
+  <!-- Full-Screen Car Mode Overlay -->
+  <div id="carModeOverlay" class="car-mode hidden" role="dialog" aria-modal="true" aria-label="โหมดขับรถ">
+    <div class="car-top">
+      <div class="car-badge">CAR MODE • CarPlay / Android Auto Ready</div>
+      <button type="button" id="exitCarModeBtn" class="btn-secondary">ออกโหมดขับรถ</button>
+    </div>
+
+    <div class="car-center">
+      <div id="carCover" class="car-cover"><span>♪</span></div>
+      <div id="carTitle" class="car-title">ยังไม่ได้เลือกเพลง</div>
+      <div id="carArtist" class="car-artist">เลือกเพลงเพื่อเริ่มเล่น</div>
+      <div class="car-time-row">
+        <span id="carCurrentTime">0:00</span>
+        <span id="carDurationTime">0:00</span>
+      </div>
+    </div>
+
+    <div class="car-controls">
+      <button type="button" id="carPrevBtn" class="car-btn" aria-label="เพลงก่อนหน้า">⏮</button>
+      <button type="button" id="carPlayPauseBtn" class="car-btn car-play" aria-label="เล่นหรือหยุด">▶</button>
+      <button type="button" id="carNextBtn" class="car-btn" aria-label="เพลงถัดไป">⏭</button>
+    </div>
+  </div>
+
+  <!-- Add to Playlist Modal -->
+  <div id="addToPlaylistModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3>เพิ่มเพลงเข้าลิสต์</h3>
+        <button type="button" id="closeAddToPlBtn" class="icon-btn" title="ปิด">✕</button>
+      </div>
+      <div id="addToPlaylistBody" class="modal-body"></div>
+    </div>
   </div>
 
   <!-- Metadata Modal -->
@@ -293,5 +503,6 @@
   <audio id="audioPlayer" preload="metadata" playsinline></audio>
   <script src="offline-db.js"></script>
   <script src="app.js"></script>
+  <script src="social.js"></script>
 </body>
 </html>
