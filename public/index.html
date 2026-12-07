@@ -39,19 +39,23 @@
 
       <div id="authError" class="status-banner error hidden"></div>
 
-      <form id="authForm" class="stack-form">
+      <form id="authForm" class="stack-form" method="post" action="/api/auth/login">
         <div id="displayNameGroup" class="hidden">
           <label class="field-label" for="authDisplayName">ชื่อที่แสดง (ไม่บังคับ)</label>
-          <input type="text" id="authDisplayName" placeholder="เช่น บอส, มิน, Music Lover" autocomplete="name" />
+          <input type="text" id="authDisplayName" name="name" placeholder="เช่น บอส, มิน, Music Lover" autocomplete="name" />
         </div>
         <div>
           <label class="field-label" for="authUsername">ชื่อผู้ใช้ (ID)</label>
-          <input type="text" id="authUsername" placeholder="ภาษาอังกฤษ/ตัวเลข 3-24 ตัว" autocomplete="username" required />
+          <input type="text" id="authUsername" name="username" placeholder="ภาษาอังกฤษ/ตัวเลข 3-24 ตัว" autocomplete="username" required />
         </div>
         <div>
           <label class="field-label" for="authPassword">รหัสผ่าน</label>
-          <input type="password" id="authPassword" placeholder="อย่างน้อย 4 ตัวอักษร" autocomplete="current-password" required />
+          <input type="password" id="authPassword" name="password" placeholder="อย่างน้อย 4 ตัวอักษร" autocomplete="current-password" required />
         </div>
+        <label class="checkbox-pill" style="justify-content:flex-start;">
+          <input type="checkbox" id="rememberCredsCheck" checked />
+          <span>บันทึก ID และรหัสผ่านอัตโนมัติในเครื่องนี้</span>
+        </label>
         <button type="submit" id="authSubmitBtn" class="btn-primary">เข้าสู่ระบบ</button>
       </form>
     </div>

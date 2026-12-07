@@ -83,7 +83,6 @@ window.SocialApp = (() => {
   // --- Auto-Backup & Restore (Never lose your list!) ---
   function saveLocalBackup() {
     if (!currentUser?.id) return;
-    const key = `ytmp3_backup_${currentUser.id}`;
     const payload = {
       userId: currentUser.id,
       username: currentUser.username,
@@ -92,14 +91,20 @@ window.SocialApp = (() => {
       savedAt: new Date().toISOString(),
     };
     try {
-      localStorage.setItem(key, JSON.stringify(payload));
+      const json = JSON.stringify(payload);
+      localStorage.setItem(`ytmp3_backup_${currentUser.id}`, json);
+      if (currentUser.username) {
+        localStorage.setItem(`ytmp3_backup_user_${currentUser.username}`, json);
+      }
     } catch {}
   }
 
   async function tryAutoRestoreFromLocal() {
     if (!currentUser?.id || !navigator.onLine) return;
     if (tracks.length > 0 || myPlaylists.length > 0) return;
-    const raw = localStorage.getItem(`ytmp3_backup_${currentUser.id}`);
+    const raw =
+      localStorage.getItem(`ytmp3_backup_${currentUser.id}`) ||
+      (currentUser.username ? localStorage.getItem(`ytmp3_backup_user_${currentUser.username}`) : null);
     if (!raw) return;
     try {
       const backup = JSON.parse(raw);

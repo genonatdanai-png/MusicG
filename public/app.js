@@ -8,6 +8,7 @@ const displayNameGroup = document.getElementById('displayNameGroup');
 const authDisplayName = document.getElementById('authDisplayName');
 const authUsername = document.getElementById('authUsername');
 const authPassword = document.getElementById('authPassword');
+const rememberCredsCheck = document.getElementById('rememberCredsCheck');
 const authSubmitBtn = document.getElementById('authSubmitBtn');
 const userProfileCard = document.getElementById('userProfileCard');
 const userAvatar = document.getElementById('userAvatar');
@@ -366,7 +367,57 @@ function setAuthMode(mode) {
   authError.classList.add('hidden');
 }
 
+const SAVED_CREDS_KEY = 'ytmp3_saved_creds';
+const MANUAL_LOGOUT_KEY = 'ytmp3_manual_logout';
+
+function loadSavedCreds() {
+  try {
+    const raw = localStorage.getItem(SAVED_CREDS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.username && parsed.password) return parsed;
+  } catch {}
+  return null;
+}
+
+function saveCredsIfEnabled(username, password, displayName = '') {
+  if (rememberCredsCheck && !rememberCredsCheck.checked) {
+    localStorage.removeItem(SAVED_CREDS_KEY);
+    return;
+  }
+  try {
+    localStorage.setItem(
+      SAVED_CREDS_KEY,
+      JSON.stringify({ username, password, displayName: displayName || username })
+    );
+    localStorage.removeItem(MANUAL_LOGOUT_KEY);
+  } catch {}
+
+  // Also store in browser native Password Manager (Chrome/Edge/Android) when supported
+  if (window.PasswordCredential && navigator.credentials?.store) {
+    try {
+      const cred = new window.PasswordCredential({
+        id: username,
+        password,
+        name: displayName || username,
+      });
+      navigator.credentials.store(cred).catch(() => {});
+    } catch {}
+  }
+}
+
+function prefillSavedCreds() {
+  const saved = loadSavedCreds();
+  if (saved) {
+    authUsername.value = saved.username;
+    authPassword.value = saved.password;
+    if (authDisplayName && saved.displayName) authDisplayName.value = saved.displayName;
+    if (rememberCredsCheck) rememberCredsCheck.checked = true;
+  }
+}
+
 function showAuthScreen(message = '') {
+  prefillSavedCreds();
   authScreen.classList.remove('hidden');
   userProfileCard.classList.add('hidden');
   if (message) {
@@ -411,6 +462,7 @@ authForm.addEventListener('submit', async (e) => {
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'เข้าสู่ระบบไม่สำเร็จ');
 
+    saveCredsIfEnabled(payload.username, payload.password, data.user.displayName || payload.displayName);
     authPassword.value = '';
     applyLoggedInUser(data.user);
     await fetchTracks();
@@ -428,6 +480,7 @@ logoutBtn.addEventListener('click', async () => {
   try {
     await fetch('/api/auth/logout', { method: 'POST' });
   } catch {}
+  localStorage.setItem(MANUAL_LOGOUT_KEY, '1');
   localStorage.removeItem('ytmp3_last_user');
   currentUser = null;
   tracks = [];
@@ -455,6 +508,47 @@ async function initAuthAndLoad() {
       return;
     }
     if (res.status === 401) {
+      // Auto-login with saved credentials if user didn't manually log out
+      const savedCreds = loadSavedCreds();
+      const manualLogout = localStorage.getItem(MANUAL_LOGOUT_KEY) === '1';
+      if (savedCreds && !manualLogout) {
+        try {
+          const loginRes = await fetch('/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              username: savedCreds.username,
+              password: savedCreds.password,
+            }),
+          });
+          if (loginRes.ok) {
+            const loginData = await loginRes.json();
+            applyLoggedInUser(loginData.user);
+            await fetchTracks();
+            window.SocialApp?.onUserReady();
+            return;
+          }
+          // If server restarted (free cloud ephemeral disk), auto-recreate account seamlessly
+          if (loginRes.status === 401) {
+            const regRes = await fetch('/api/auth/register', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                username: savedCreds.username,
+                password: savedCreds.password,
+                displayName: savedCreds.displayName || savedCreds.username,
+              }),
+            });
+            if (regRes.ok) {
+              const regData = await regRes.json();
+              applyLoggedInUser(regData.user);
+              await fetchTracks();
+              window.SocialApp?.onUserReady();
+              return;
+            }
+          }
+        } catch {}
+      }
       showAuthScreen();
       return;
     }
@@ -993,9 +1087,9 @@ async function downloadFromYouTube(url, triggerBtn = null) {
     tracks.unshift(data.track);
     renderTracks();
 
-    // Do NOT auto-download into phone storage unless user explicitly clicks Download
-    showBanner(`เพิ่ม "${data.track.title}" เข้าคลังแล้ว (กดปุ่มดาวน์โหลดหากต้องการเก็บฟังออฟไลน์)`, 'success', 4500);
-    playTrackById(data.track.id);
+    // Do NOT interrupt current playback so user can keep picking other songs
+    showBanner(`เพิ่ม "${data.track.title}" เข้าคลังแล้ว!`, 'success', 3000);
+    if (!currentTrackId) playTrackById(data.track.id);
   } catch (err) {
     showBanner(err.message || 'เกิดข้อผิดพลาดในการดึงเพลง', 'error', 6000);
   } finally {
@@ -1116,6 +1210,50 @@ function hideSuggestions() {
   searchSuggestions?.classList.add('hidden');
 }
 
+let lastSearchResults = [];
+
+async function quickAddSearchResult(item, btn) {
+  if (!item) return;
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = 'กำลังบันทึก...';
+  }
+  try {
+    const res = await fetch('/api/tracks/quick-add', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        url: item.url,
+        title: item.title,
+        artist: item.artist,
+        duration: item.duration,
+        thumbnail: item.thumbnail,
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'บันทึกเพลงไม่สำเร็จ');
+
+    if (!data.duplicate) {
+      tracks.unshift(data.track);
+      renderTracks();
+      window.SocialApp?.onTracksUpdated(tracks);
+    }
+
+    if (btn) {
+      btn.textContent = data.duplicate ? '✓ มีในคลังแล้ว' : '✓ บันทึกแล้ว';
+      btn.classList.remove('btn-primary');
+      btn.classList.add('btn-secondary');
+    }
+    showBanner(`บันทึก "${data.track.title}" แล้ว — เลือกเพลงอื่นต่อได้เลย!`, 'success', 2200);
+  } catch (err) {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = '+ บันทึกเข้าคลัง';
+    }
+    showBanner(err.message || 'บันทึกเพลงไม่สำเร็จ', 'error', 3500);
+  }
+}
+
 async function performYouTubeSearch(query, { silent = false } = {}) {
   const q = String(query || '').trim();
   if (!q || q.length < 2) return;
@@ -1142,15 +1280,19 @@ async function performYouTubeSearch(query, { silent = false } = {}) {
     if (!res.ok) throw new Error(data.error || 'ค้นหาไม่สำเร็จ');
 
     const results = data.results || [];
+    lastSearchResults = results;
     if (results.length === 0) {
       if (!silent) showBanner('ไม่พบผลลัพธ์บน YouTube', 'error', 4000);
       searchResultsSection.classList.add('hidden');
       return;
     }
 
+    const existingUrls = new Set(tracks.map((t) => t.sourceUrl).filter(Boolean));
+
     searchResultsGrid.innerHTML = results
-      .map(
-        (item) => `
+      .map((item, idx) => {
+        const alreadyAdded = existingUrls.has(item.url);
+        return `
         <article class="search-card">
           <div class="search-thumb-wrap">
             <img src="${escapeHtml(item.thumbnail)}" alt="" loading="lazy" />
@@ -1161,13 +1303,13 @@ async function performYouTubeSearch(query, { silent = false } = {}) {
             <div class="search-card-artist">
               <span class="artist-link" data-search-artist="${escapeHtml(item.artist)}" title="คลิกเพื่อค้นหาเพลงทั้งหมดของวง/ศิลปินนี้">${escapeHtml(item.artist)}</span>
             </div>
-            <button type="button" class="btn-primary result-download-btn" data-url="${escapeHtml(item.url)}">
-              เพิ่มเข้าคลัง MP3
+            <button type="button" class="${alreadyAdded ? 'btn-secondary' : 'btn-primary'} result-download-btn" data-result-idx="${idx}" ${alreadyAdded ? 'disabled' : ''}>
+              ${alreadyAdded ? '✓ มีในคลังแล้ว' : '+ บันทึกเข้าคลัง (ไว)'}
             </button>
           </div>
         </article>
-      `
-      )
+      `;
+      })
       .join('');
 
     searchResultsSection.classList.remove('hidden');
@@ -1261,8 +1403,9 @@ searchResultsGrid.addEventListener('click', (e) => {
 
   const btn = e.target.closest('.result-download-btn');
   if (!btn) return;
-  const url = btn.getAttribute('data-url');
-  if (url) downloadFromYouTube(url, btn);
+  const idx = Number(btn.getAttribute('data-result-idx'));
+  const item = lastSearchResults[idx];
+  if (item) quickAddSearchResult(item, btn);
 });
 
 trackListEl.addEventListener('click', async (e) => {

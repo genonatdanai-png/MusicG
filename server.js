@@ -35,11 +35,37 @@ const USERS_FILE = path.join(DATA_DIR, 'users.json');
 const PLAYLISTS_FILE = path.join(DATA_DIR, 'playlists.json');
 const SHARES_FILE = path.join(DATA_DIR, 'shares.json');
 const SECRET_FILE = path.join(DATA_DIR, '.session_secret');
+const COOKIES_FILE = path.join(DATA_DIR, 'cookies.txt');
 const PUBLIC_DIR = path.join(ROOT_DIR, 'public');
 const COOKIE_NAME = 'ytmp3_session';
 
 fs.mkdirSync(DOWNLOADS_DIR, { recursive: true });
 fs.mkdirSync(DATA_DIR, { recursive: true });
+
+function getYoutubeCookiesPath() {
+  if (process.env.YOUTUBE_COOKIES && process.env.YOUTUBE_COOKIES.trim()) {
+    try {
+      const raw = process.env.YOUTUBE_COOKIES.trim();
+      const content = raw.includes('# Netscape HTTP Cookie File') || raw.includes('\t')
+        ? raw
+        : Buffer.from(raw, 'base64').toString('utf8');
+      fs.writeFileSync(COOKIES_FILE, content, 'utf8');
+      return COOKIES_FILE;
+    } catch {}
+  }
+  if (fs.existsSync(COOKIES_FILE)) {
+    return COOKIES_FILE;
+  }
+  return '';
+}
+
+function formatYtError(err, fallbackMsg) {
+  const detail = String(err?.stderr || err?.message || err || '');
+  if (/Sign in to confirm|confirm you.?re not a bot|cookies/i.test(detail)) {
+    return 'YouTube ต้องการยืนยันตัวตนบัญชีผู้ใช้ กรุณาตั้งค่า YOUTUBE_COOKIES (cookies.txt จากบัญชี YouTube ของคุณ) ใน Render Environment หรือวางไฟล์ data/cookies.txt ในเครื่อง';
+  }
+  return fallbackMsg;
+}
 
 function getSessionSecret() {
   if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET;
@@ -358,28 +384,40 @@ async function downloadTrackAudioToUser(userId, sourceUrl, existingTrack = null)
   const outputTemplate = path.join(userDownloads, `${baseName}.%(ext)s`);
   const finalMp3Path = path.join(userDownloads, `${baseName}.mp3`);
 
-  const info = await ytdlp(target, {
-    dumpSingleJson: true,
-    noPlaylist: true,
-    noWarnings: true,
-    skipDownload: true,
-  });
+  let video = null;
+  const hasKnownMeta = Boolean(
+    existingTrack && existingTrack.title && /^https?:\/\//i.test(target)
+  );
+  const cookiesPath = getYoutubeCookiesPath();
+  const cookieOpt = cookiesPath ? { cookies: cookiesPath } : {};
 
-  const video = Array.isArray(info?.entries) ? info.entries[0] : info;
-  if (!video || !video.webpage_url) {
-    throw new Error('ไม่พบวิดีโอบน YouTube');
+  if (!hasKnownMeta) {
+    const info = await ytdlp(target, {
+      dumpSingleJson: true,
+      noPlaylist: true,
+      noWarnings: true,
+      skipDownload: true,
+      ...cookieOpt,
+    });
+    video = Array.isArray(info?.entries) ? info.entries[0] : info;
+    if (!video || !video.webpage_url) {
+      throw new Error('ไม่พบวิดีโอบน YouTube');
+    }
   }
 
-  await ytdlp(video.webpage_url, {
+  const downloadUrl = video?.webpage_url || target;
+
+  await ytdlp(downloadUrl, {
+    format: 'bestaudio[ext=m4a]/bestaudio/best',
     extractAudio: true,
     audioFormat: 'mp3',
-    audioQuality: '0',
+    audioQuality: '5',
     addMetadata: true,
-    embedThumbnail: true,
     noPlaylist: true,
     noWarnings: true,
     ffmpegLocation: ffmpegPath,
     output: outputTemplate,
+    ...cookieOpt,
   });
 
   if (!fs.existsSync(finalMp3Path)) {
@@ -387,11 +425,13 @@ async function downloadTrackAudioToUser(userId, sourceUrl, existingTrack = null)
   }
 
   const remoteThumb =
-    video.thumbnail ||
-    (video.id ? `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg` : '');
+    existingTrack?.remoteThumbnail ||
+    existingTrack?.thumbnail ||
+    video?.thumbnail ||
+    (video?.id ? `https://i.ytimg.com/vi/${video.id}/hqdefault.jpg` : '');
   const coverFile = await downloadCoverLocally(remoteThumb, baseName, userCovers);
 
-  const rawDate = String(video.upload_date || '');
+  const rawDate = String(video?.upload_date || '');
   const formattedDate =
     rawDate.length === 8
       ? `${rawDate.slice(0, 4)}-${rawDate.slice(4, 6)}-${rawDate.slice(6, 8)}`
@@ -401,18 +441,18 @@ async function downloadTrackAudioToUser(userId, sourceUrl, existingTrack = null)
   return {
     id,
     ownerId: userId,
-    title: existingTrack?.title || video.track || video.title || 'Untitled Track',
-    artist: existingTrack?.artist || video.artist || video.uploader || video.channel || 'YouTube',
-    album: existingTrack?.album || video.album || video.channel || 'YouTube Audio',
-    duration: Number(video.duration) || existingTrack?.duration || 0,
+    title: existingTrack?.title || video?.track || video?.title || 'Untitled Track',
+    artist: existingTrack?.artist || video?.artist || video?.uploader || video?.channel || 'YouTube',
+    album: existingTrack?.album || video?.album || video?.channel || 'YouTube Audio',
+    duration: Number(video?.duration) || existingTrack?.duration || 0,
     uploadDate: formattedDate,
-    description: existingTrack?.description || String(video.description || '').slice(0, 400),
+    description: existingTrack?.description || String(video?.description || '').slice(0, 400),
     thumbnail: coverFile
       ? `/api/cover/${encodeURIComponent(userId)}/${encodeURIComponent(coverFile)}`
       : remoteThumb,
     remoteThumbnail: remoteThumb,
     coverFile,
-    sourceUrl: video.webpage_url,
+    sourceUrl: downloadUrl,
     filename: `${baseName}.mp3`,
     size: stat.size,
     hasFile: true,
@@ -771,6 +811,45 @@ app.get('/api/search', requireAuth, async (req, res) => {
   }
 });
 
+// Instant non-blocking add from search result (saves in < 10ms!)
+app.post('/api/tracks/quick-add', requireAuth, (req, res) => {
+  const sourceUrl = sanitizeYtInput(req.body?.url || req.body?.sourceUrl || '');
+  const title = String(req.body?.title || '').trim();
+  if (!sourceUrl || !title) {
+    return res.status(400).json({ error: 'ข้อมูลเพลงไม่ครบ' });
+  }
+
+  const tracks = loadUserLibrary(req.user.id);
+  const existing = tracks.find((t) => t.sourceUrl && t.sourceUrl === sourceUrl);
+  if (existing) {
+    return res.json({ track: existing, duplicate: true });
+  }
+
+  const remoteThumb = String(req.body?.thumbnail || '').trim();
+  const track = {
+    id: crypto.randomUUID(),
+    ownerId: req.user.id,
+    title,
+    artist: String(req.body?.artist || 'YouTube').trim(),
+    album: String(req.body?.album || req.body?.artist || 'YouTube Audio').trim(),
+    duration: Number(req.body?.duration) || 0,
+    uploadDate: '',
+    description: '',
+    thumbnail: remoteThumb,
+    remoteThumbnail: remoteThumb,
+    coverFile: '',
+    sourceUrl,
+    filename: '',
+    size: 0,
+    hasFile: false,
+    createdAt: new Date().toISOString(),
+  };
+
+  tracks.unshift(track);
+  saveUserLibrary(req.user.id, tracks);
+  res.status(201).json({ track });
+});
+
 app.post('/api/download', requireAuth, async (req, res) => {
   const rawInput = String(req.body?.url || '').trim();
   if (!rawInput) {
@@ -786,7 +865,7 @@ app.post('/api/download', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Download error:', err);
     res.status(500).json({
-      error: 'ดึงเพลงจาก YouTube ไม่สำเร็จ กรุณาลองลิงก์อื่นหรือตรวจสอบอินเทอร์เน็ต',
+      error: formatYtError(err, 'ดึงเพลงจาก YouTube ไม่สำเร็จ กรุณาลองลิงก์อื่นหรือตรวจสอบอินเทอร์เน็ต'),
       detail: err?.stderr || err?.message || String(err),
     });
   }
@@ -830,7 +909,7 @@ app.post('/api/tracks/:id/redownload', requireAuth, async (req, res) => {
   } catch (err) {
     console.error('Redownload error:', err);
     res.status(500).json({
-      error: 'ดาวน์โหลดเพลงใหม่จาก YouTube ไม่สำเร็จ',
+      error: formatYtError(err, 'ดาวน์โหลดเพลงใหม่จาก YouTube ไม่สำเร็จ'),
       detail: err?.stderr || err?.message || String(err),
     });
   }
