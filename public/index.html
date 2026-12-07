@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="YT-MP3" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <title>YT-MP3 Player — เล่นเพลง MP3 ออฟไลน์ + ประหยัดแบต</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" href="icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="icon.svg" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M9 18V5l12-2v13" stroke-linecap="round" stroke-linejoin="round" />
+            <circle cx="6" cy="18" r="3" />
+            <circle cx="18" cy="16" r="3" />
+          </svg>
+        </div>
+        <div>
+          <h1>YT-MP3 Player</h1>
+          <p>ออฟไลน์ • ประหยัดแบต</p>
+        </div>
+      </div>
+
+      <div class="status-pills">
+        <span id="networkPill" class="pill online">● ออนไลน์</span>
+        <span id="batteryInfoPill" class="pill neutral hidden">🔋 --%</span>
+        <span id="osBadge" class="pill neutral">Windows / iOS / Android</span>
+      </div>
+
+      <div class="device-actions">
+        <button type="button" id="installAppBtn" class="btn-secondary full-width hidden">
+          ติดตั้งแอปลงเครื่อง (PWA)
+        </button>
+        <button type="button" id="connectMobileBtn" class="btn-secondary full-width">
+          เปิดบน iOS / Android (Wi-Fi)
+        </button>
+      </div>
+
+      <section class="panel-card power-card">
+        <div class="power-row">
+          <div>
+            <h2>โหมดประหยัดแบต</h2>
+            <p class="hint">จอ OLED ดำสนิท ลดแอนิเมชัน และลดการอัปเดตหน้าจอ</p>
+          </div>
+          <button type="button" id="batterySaverBtn" class="toggle-btn" aria-pressed="false">
+            ปิด
+          </button>
+        </div>
+
+        <div class="sleep-row">
+          <label for="sleepTimerSelect">ตั้งเวลาปิดเพลง</label>
+          <select id="sleepTimerSelect">
+            <option value="0">ปิด</option>
+            <option value="15">15 นาที</option>
+            <option value="30">30 นาที</option>
+            <option value="60">60 นาที</option>
+          </select>
+        </div>
+        <div id="sleepCountdown" class="sleep-countdown hidden"></div>
+      </section>
+
+      <section class="panel-card">
+        <h2>วางลิงก์ YouTube</h2>
+        <p class="hint">ดึงเป็น MP3 พร้อมฝังข้อมูลเพลง ปกอัลบั้ม และเก็บฟังออฟไลน์ทันที</p>
+        <form id="urlForm" class="stack-form">
+          <input
+            type="text"
+            id="ytUrlInput"
+            placeholder="https://www.youtube.com/watch?v=..."
+            autocomplete="off"
+            required
+          />
+          <button type="submit" id="downloadUrlBtn" class="btn-primary">
+            <span class="btn-label">ดึงเป็น MP3 + ข้อมูลเพลง</span>
+            <span class="spinner hidden" aria-hidden="true"></span>
+          </button>
+        </form>
+      </section>
+
+      <section class="panel-card">
+        <h2>นำเข้าไฟล์ MP3 จากเครื่อง</h2>
+        <p class="hint">เพิ่มไฟล์ .mp3 ที่มีอยู่แล้วเข้าสู่คลังออฟไลน์</p>
+        <label class="upload-dropzone" for="mp3UploadInput">
+          <input type="file" id="mp3UploadInput" accept=".mp3,audio/mpeg" multiple hidden />
+          <span>คลิกเพื่อเลือกไฟล์ .mp3</span>
+        </label>
+      </section>
+
+      <div class="sidebar-stats">
+        <div>
+          <span class="stat-label">เพลงทั้งหมด</span>
+          <strong id="trackCount">0 เพลง</strong>
+        </div>
+        <div>
+          <span class="stat-label">พร้อมออฟไลน์</span>
+          <strong id="offlineCount">0 เพลง</strong>
+        </div>
+        <div>
+          <span class="stat-label">ขนาดรวม</span>
+          <strong id="totalSize">0 MB</strong>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <form id="searchForm" class="search-bar">
+          <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8" />
+            <path d="m21 21-4.35-4.35" stroke-linecap="round" />
+          </svg>
+          <input
+            type="text"
+            id="ytSearchInput"
+            placeholder="ค้นหาเพลงบน YouTube เช่น ชื่อเพลง หรือศิลปิน..."
+            autocomplete="off"
+          />
+          <button type="submit" id="searchBtn" class="btn-secondary">ค้นหา YouTube</button>
+        </form>
+      </header>
+
+      <div id="statusBanner" class="status-banner hidden" role="status"></div>
+
+      <section id="searchResultsSection" class="content-section hidden">
+        <div class="section-header">
+          <h2>ผลการค้นหาจาก YouTube</h2>
+          <button type="button" id="clearSearchBtn" class="btn-ghost">ปิดผลการค้นหา</button>
+        </div>
+        <div id="searchResultsGrid" class="search-grid"></div>
+      </section>
+
+      <section class="content-section library-section">
+        <div class="section-header">
+          <div>
+            <h2>คลังเพลง MP3 ของฉัน</h2>
+            <p class="subtext">คลิกเพื่อเล่น • กดไอคอนก้อนเมฆเพื่อเก็บลงเครื่องไว้ฟังออฟไลน์ 100%</p>
+          </div>
+          <div class="library-tools">
+            <button type="button" id="saveAllOfflineBtn" class="btn-secondary" title="บันทึกทุกเพลงลงเครื่องเพื่อเล่นออฟไลน์">
+              เก็บทั้งหมดไว้ออฟไลน์
+            </button>
+            <label class="checkbox-pill">
+              <input type="checkbox" id="offlineOnlyToggle" />
+              <span>เฉพาะออฟไลน์</span>
+            </label>
+            <input
+              type="text"
+              id="libraryFilterInput"
+              class="filter-input"
+              placeholder="กรองชื่อเพลง / ศิลปิน..."
+              autocomplete="off"
+            />
+          </div>
+        </div>
+
+        <div id="emptyLibraryState" class="empty-state hidden">
+          <div class="empty-icon">♪</div>
+          <h3>ยังไม่มีเพลง MP3 ในคลัง</h3>
+          <p>ค้นหาเพลงจาก YouTube ด้านบน หรือวางลิงก์ YouTube ทางด้านซ้ายเพื่อดึงเพลงมาเก็บไว้ฟังออฟไลน์ได้เลย</p>
+        </div>
+
+        <div id="trackList" class="track-list"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Metadata Modal -->
+  <div id="metaModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="metaModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="metaModalTitle">ข้อมูลเพลง</h3>
+        <button type="button" id="closeMetaModalBtn" class="icon-btn" title="ปิด">✕</button>
+      </div>
+      <div id="metaModalBody" class="modal-body"></div>
+      <div class="modal-footer">
+        <button type="button" id="exportMetaJsonBtn" class="btn-secondary">บันทึกข้อมูลเพลง (.json)</button>
+        <a id="downloadMetaMp3Btn" class="btn-primary" href="#" download>ดาวน์โหลดไฟล์ MP3</a>
+      </div>
+    </div>
+  </div>
+
+  <footer class="player-bar">
+    <div class="player-track-info">
+      <div class="player-cover" id="playerCover">
+        <span class="cover-placeholder">♪</span>
+      </div>
+      <div class="player-meta">
+        <div class="player-title" id="playerTitle">ยังไม่ได้เลือกเพลง</div>
+        <div class="player-artist" id="playerArtist">เลือกเพลงจากคลัง MP3 เพื่อเริ่มเล่น</div>
+      </div>
+    </div>
+
+    <div class="player-center">
+      <div class="player-controls">
+        <button type="button" id="shuffleBtn" class="icon-btn" title="สุ่มเพลง (Shuffle)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="16 3 21 3 21 8" />
+            <line x1="4" y1="20" x2="21" y2="3" />
+            <polyline points="21 16 21 21 16 21" />
+            <line x1="15" y1="15" x2="21" y2="21" />
+            <line x1="4" y1="4" x2="9" y2="9" />
+          </svg>
+        </button>
+
+        <button type="button" id="prevBtn" class="icon-btn" title="เพลงก่อนหน้า">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6 6h2v12H6zm3.5 6 8.5 6V6z" />
+          </svg>
+        </button>
+
+        <button type="button" id="playPauseBtn" class="play-btn" title="เล่น / หยุด (Space)">
+          <svg id="playIcon" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M8 5v14l11-7z" />
+          </svg>
+          <svg id="pauseIcon" class="hidden" viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6 19h4V5H6zm8-14v14h4V5z" />
+          </svg>
+        </button>
+
+        <button type="button" id="nextBtn" class="icon-btn" title="เพลงถัดไป">
+          <svg viewBox="0 0 24 24" fill="currentColor">
+            <path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z" />
+          </svg>
+        </button>
+
+        <button type="button" id="repeatBtn" class="icon-btn" title="เล่นซ้ำ (Off / All / One)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <polyline points="17 1 21 5 17 9" />
+            <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+            <polyline points="7 23 3 19 7 15" />
+            <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+          </svg>
+          <span id="repeatOneBadge" class="repeat-badge hidden">1</span>
+        </button>
+      </div>
+
+      <div class="progress-row">
+        <span id="currentTime" class="time-text">0:00</span>
+        <input type="range" id="seekBar" min="0" max="100" value="0" step="0.1" />
+        <span id="durationTime" class="time-text">0:00</span>
+      </div>
+    </div>
+
+    <div class="player-volume">
+      <button type="button" id="muteBtn" class="icon-btn" title="ปิด/เปิดเสียง">
+        <svg id="volIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+          <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+        </svg>
+        <svg id="muteIcon" class="hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+          <line x1="23" y1="9" x2="17" y2="15" />
+          <line x1="17" y1="9" x2="23" y2="15" />
+        </svg>
+      </button>
+      <input type="range" id="volumeBar" min="0" max="1" value="0.85" step="0.01" />
+    </div>
+  </footer>
+
+  <!-- Cross-Platform Connect Modal -->
+  <div id="connectModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="connectModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="connectModalTitle">ใช้งานข้ามอุปกรณ์ (iOS / Android / Windows)</h3>
+        <button type="button" id="closeConnectModalBtn" class="icon-btn" title="ปิด">✕</button>
+      </div>
+      <div id="connectModalBody" class="modal-body">
+        <p class="hint">เชื่อมมือถือ iOS หรือ Android เข้า Wi-Fi เดียวกับเครื่องนี้ แล้วเปิดลิงก์ด้านล่างใน Safari หรือ Chrome:</p>
+        <div id="lanUrlList" class="lan-url-list">กำลังตรวจสอบที่อยู่เครือข่าย...</div>
+        <div class="platform-tips">
+          <div><strong>iOS (iPhone / iPad):</strong> เปิดใน Safari → กดปุ่ม <em>Share</em> → เลือก <em>Add to Home Screen</em></div>
+          <div><strong>Android:</strong> เปิดใน Chrome → กดเมนู <em>⋮</em> → เลือก <em>Install app / Add to Home screen</em></div>
+          <div><strong>Windows / macOS:</strong> เปิดใน Edge / Chrome → กดไอคอนติดตั้งแอปตรงแถบ URL หรือใช้ผ่านเบราว์เซอร์ได้เลย</div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" id="closeConnectFooterBtn" class="btn-primary">ปิดหน้าต่าง</button>
+      </div>
+    </div>
+  </div>
+
+  <audio id="audioPlayer" preload="metadata" playsinline></audio>
+  <script src="offline-db.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

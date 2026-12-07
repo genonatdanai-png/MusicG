@@ -1,0 +1,17 @@
+{
+  "name": "YT-MP3 Player (Offline & Battery Saver)",
+  "short_name": "YT-MP3",
+  "description": "เล่นเพลง MP3 จาก YouTube พร้อมเก็บออฟไลน์และโหมดประหยัดแบต",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#000000",
+  "theme_color": "#0b0e14",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
